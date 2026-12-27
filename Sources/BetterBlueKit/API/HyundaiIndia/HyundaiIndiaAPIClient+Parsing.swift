@@ -67,6 +67,7 @@ extension HyundaiIndiaAPIClient {
         return VehicleStatus(
             vin: vehicle.vin,
             gasRange: parseGasRange(state, vehicle: vehicle),
+            evStatus: parseEVStatus(state, vehicle: vehicle),
             location: parseLocation(location),
             lockStatus: .init(locked: Self.flag(state["doorLock"])),
             climateStatus: .init(
@@ -107,6 +108,16 @@ extension HyundaiIndiaAPIClient {
             range: Distance(length: range, units: [2, 3].contains(unit) ? .miles : .kilometers),
             percentage: fuelLevel
         )
+    }
+
+    /// `evStatus` has the fields of Europe's older cars (`KiaUvoApiIN`), so
+    /// nest it where the shared parser looks. That parser reads a missing
+    /// battery level as 0%.
+    private func parseEVStatus(_ state: [String: Any], vehicle: Vehicle) -> VehicleStatus.EVStatus? {
+        guard vehicle.fuelType.hasElectricCapability,
+              let battery = state["evStatus"] as? [String: Any],
+              (extractNumber(from: battery["batteryStatus"]) as Double?) != nil else { return nil }
+        return parseEVStatus(from: ["vehicleStatus": state], pathMap: HyEuResponseKeyPathMap(profile: .legacy))
     }
 
     private func parseLocation(_ data: Data?) -> VehicleStatus.Location {

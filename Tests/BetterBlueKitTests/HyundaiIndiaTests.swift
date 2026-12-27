@@ -81,6 +81,12 @@ extension StubServerSuites {
             )
         }
 
+        private let kona = Vehicle(
+            vin: "MALTEST0000000002", regId: "VEHICLE-2", model: "Kona", accountId: UUID(), fuelType: .electric,
+            generation: 2, odometer: Distance(length: 0, units: .kilometers),
+            marketOptions: .hyundaiEurope(ccs2Supported: false)
+        )
+
         // MARK: Wiring
 
         @Test(arguments: [(Brand.hyundai, "HyundaiIndia"), (.kia, "KiaIndia")])
@@ -204,6 +210,35 @@ extension StubServerSuites {
             // 16:11:34 IST
             #expect(status.syncDate == ISO8601DateFormatter().date(from: "2026-11-23T10:41:34Z"))
             #expect(StubServer.requests[0].headers["ccsp-device-id"] == "DEVICE-1")
+        }
+
+        @Test func `Electric cars report battery, charging and range`() throws {
+            // Not a capture from India. Battery level, range and charge limits
+            // are those of the Australian Ioniq 5 in HyundaiAustraliaTests; it
+            // was unplugged, so the charging values are made up.
+            let status = Sample.status.replacingOccurrences(of: #""fuelLevel":63"#, with: """
+            "evStatus":{"batteryCharge":true,"batteryStatus":64,"batteryPlugin":2,"remainTime2":{"atc":{"value":95}},
+            "drvDistance":[{"rangeByFuel":{"evModeRange":{"value":260,"unit":1},
+            "totalAvailableRange":{"value":260,"unit":1}}}],"reservChargeInfos":{"targetSOClist":[
+            {"plugType":0,"targetSOClevel":80},{"plugType":1,"targetSOClevel":90}]}}
+            """)
+            let parsed = try client().parseVehicleStatusResponse(Data(status.utf8), for: kona)
+            let battery = try #require(parsed.evStatus)
+            #expect(battery.evRange.percentage == 64)
+            #expect(battery.evRange.range == Distance(length: 260, units: .kilometers))
+            #expect(battery.charging)
+            #expect(battery.pluggedIn)
+            #expect(battery.chargeTime == .seconds(95 * 60))
+            #expect(battery.targetSocAC == 90)
+            #expect(battery.targetSocDC == 80)
+            #expect(parsed.gasRange == nil)
+        }
+
+        /// The app keeps its last reading for nil, but would store and show 0%.
+        @Test(arguments: [#""evStatus":null"#, #""evStatus":{}"#])
+        func `A missing battery level isn't reported as an empty battery`(evStatus: String) throws {
+            let status = Sample.status.replacingOccurrences(of: #""fuelLevel":63"#, with: evStatus)
+            #expect(try client().parseVehicleStatusResponse(Data(status.utf8), for: kona).evStatus == nil)
         }
 
         @Test func `Live refresh survives missing location and odometer`() async throws {

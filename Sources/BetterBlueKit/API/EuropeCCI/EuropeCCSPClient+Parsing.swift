@@ -167,7 +167,7 @@ extension APIClientBase {
         )
     }
 
-    private func parseEVStatus(
+    func parseEVStatus(
         from vehicleState: [String: Any],
         pathMap: HyEuResponseKeyPathMap
     ) -> VehicleStatus.EVStatus? {
